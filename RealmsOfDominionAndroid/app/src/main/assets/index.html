@@ -1425,9 +1425,11 @@ function refreshPriestMapControls(){
    const churchId=String(action.dataset.churchId);
    const total=priestUnits.filter(u=>u.player===playerIndex).length;
    const limit=getPlayerChurches(playerIndex).length*4;
+   const goldStock=Number(players[playerIndex]?.resources?.find(r=>r.key==='gold')?.stock||0);
+   const poor=goldStock<8;
    const trained=priestsTrainedThisTurn.has(churchId),justBuilt=buildingBuiltThisTurn(allBuildings().find(x=>String(x.building.id)===churchId)?.building);
-   action.disabled=trained||total>=limit||justBuilt||!canPlayerAct(playerIndex);
-   action.textContent=justBuilt?'BUILT THIS TURN':trained?'TRAINED THIS TURN':total>=limit?'CAPACITY FULL':'✝ TRAIN PRIEST';
+   action.disabled=trained||total>=limit||justBuilt||poor||!canPlayerAct(playerIndex);
+   action.textContent=justBuilt?'BUILT THIS TURN':trained?'TRAINED THIS TURN':total>=limit?'CAPACITY FULL':poor?'NEED 8 GOLD':'✝ TRAIN PRIEST · 8 GOLD';
    action.title=`Train one Priest here (8 Gold). Capacity: ${total}/${limit}.`;
  });
 }
@@ -1476,7 +1478,7 @@ function refreshBarracksMapControls(){
    const trained=archersTrainedThisTurn.has(archeryId),justBuilt=buildingBuiltThisTurn(allBuildings().find(x=>String(x.building.id)===String(archeryId))?.building);
    const player=players[playerIndex],woodStock=Number(player?.resources?.find(r=>r.key==='wood')?.stock||0),goldStock=Number(player?.resources?.find(r=>r.key==='gold')?.stock||0),poor=woodStock<3||goldStock<archerGoldPrice(playerIndex);
    action.disabled=trained||total>=limit||justBuilt||poor||!canPlayerAct(playerIndex);
-   action.textContent=justBuilt?'BUILT THIS TURN':trained?'TRAINED THIS TURN':total>=limit?'CAPACITY FULL':'🏹 TRAIN ARCHER';
+   action.textContent=justBuilt?'BUILT THIS TURN':trained?'TRAINED THIS TURN':total>=limit?'CAPACITY FULL':`🏹 TRAIN ARCHER · 3 Wood + ${archerGoldPrice(playerIndex)} Gold`;
  });
 
  document.querySelectorAll('.barracks-map-train:not(.archer-map-train):not(.peasant-map-train):not(.catapult-map-train):not(.knight-map-train):not(.priest-map-train)').forEach(action=>{
@@ -1731,7 +1733,7 @@ im.alt="Tile de start: 3 copaci, 2 mine de aur și 3 animale";el.appendChild(im)
    action.type='button'; action.className='barracks-map-train archer-map-train';
    action.dataset.archeryId=String(o.id); action.dataset.player=String(owner);
    action.disabled=trained||total>=limit;
-   action.textContent=trained?'TRAINED THIS TURN':total>=limit?'CAPACITY FULL':'🏹 TRAIN ARCHER';
+   action.textContent=trained?'TRAINED THIS TURN':total>=limit?'CAPACITY FULL':`🏹 TRAIN ARCHER · 3 Wood + ${archerGoldPrice(owner)} Gold`;
    action.title=`Train one Archer here (3 Wood + ${archerGoldPrice(owner)} Gold). Capacity: ${total}/${limit}.`;
    action.addEventListener('click',ev=>{ev.preventDefault();ev.stopPropagation();trainArcher(owner,o.id);});
    panel.append(tag,action); globalLayer.appendChild(panel);
@@ -4268,7 +4270,7 @@ function findArcherSpawnSquare(entry,playerIndex){
   return candidates.find(([x,y])=>{const ti=Math.floor(y/6)*9+Math.floor(x/6);return !archerSquareBlocked(x,y)&&!enemyAlreadyOnTile(playerIndex,ti);})||null;
 }
 function archerGoldPrice(playerIndex){
-  return players[playerIndex]?.civilization==='Vikings'?2:4;
+  return players[playerIndex]?.civilization==='Vikings' ? 2 : 3;
 }
 function trainArcher(playerIndex,archeryId){
  if(rejectInactivePlayerAction(playerIndex))return;
@@ -5386,8 +5388,12 @@ document.addEventListener('click',function(event){
   specs.forEach(([sel,icon,cost])=>document.querySelectorAll(sel).forEach(btn=>{
    if(!btn.closest('.board'))return;
    let shownCost=cost;
+   const pi=Number(btn.dataset.player), civ=(typeof players!=='undefined'&&players[pi])?players[pi].civilization:'';
+   if(sel==='.archer-map-train'){
+    // Map badge must match the actual Archer training cost for the active player's civilization.
+    shownCost='3🪵 '+(civ==='Vikings'?2:3)+'🪙';
+   }
    if(sel==='.knight-map-train'){
-    const pi=Number(btn.dataset.player), civ=(typeof players!=='undefined'&&players[pi])?players[pi].civilization:'';
     const food=civ==='Persians'?12:6, gold=civ==='Persians'?10:civ==='Franks'?4:6;
     shownCost=food+'🍖 '+gold+'🪙';
    }
