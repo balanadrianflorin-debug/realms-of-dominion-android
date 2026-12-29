@@ -20,6 +20,10 @@ body.rod-menu-active>header,body.rod-menu-active>main{display:none!important}
 .below-player-boards .turn-status{margin:0}
 .below-player-boards .turn-actions{margin:0}
 @media(max-width:900px),(pointer:coarse){.below-player-boards{margin:6px;padding:8px;gap:6px}}
+
+/* Snow weather overlay: visible flakes above tile artwork, below interaction controls */
+.snow-overlay{position:absolute;inset:0;z-index:8;pointer-events:none;overflow:hidden;background:rgba(180,215,240,.08)}
+.snowflake{position:absolute;color:#fff;text-shadow:0 0 3px #15354d,0 0 7px #bdeaff;font-size:clamp(12px,1.35vw,23px);line-height:1;opacity:.95;filter:drop-shadow(0 1px 2px #123);}
 </style>
 
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
@@ -945,6 +949,15 @@ header, #mapTools { display:none !important; }
 #rodMainMenu .menu-back {background:linear-gradient(180deg,#374653,#202c36) !important;border-color:#7c94a3 !important}
 #rodMainMenu .menu-note {color:#b6b9b7 !important}
 </style>
+
+<style id="larger-map-unit-sprites">
+/* Non-peasant units occupy a full 2 x 2 cm map cell; peasants keep original size. */
+.unit-layer .soldier-sprite,
+.unit-layer .archer-sprite,
+.unit-layer .priest-sprite,
+.unit-layer .knight-sprite,
+.unit-layer .catapult-sprite { width: 2cm !important; height: 2cm !important; object-fit: contain; }
+</style>
 </head>
 <body class="rod-menu-active">
 <div id="rodMainMenu" aria-label="Main menu">
@@ -1117,6 +1130,7 @@ function endPlayerTurn(){
 }
 function beginNextRound(){
   roundNumber++;
+  refreshSnowTiles();
   roundFirstPlayer=twoPlayerMode?(roundFirstPlayer===0?3:0):(roundFirstPlayer+1)%4;
   turnOrder=buildTurnOrder(roundFirstPlayer);
   turnPosition=0;
@@ -1593,6 +1607,23 @@ function addFogLayer(board,fog){
 function applyFogToUnitSprite(sprite,unit,fog,offset){
   if(!fog.visible.has(unitTileIndex(unit,offset)))sprite.style.visibility='hidden';
 }
+// Exactly 8 randomly selected map tiles receive snow for the current round.
+let snowTiles=new Set();
+// Keep each tile's flake positions fixed for the whole round. Unit moves call render(),
+// but must not reroll the snow artwork; only the round refresh creates new patterns.
+let snowPatterns=new Map();
+function makeSnowPattern(){
+ return Array.from({length:36},()=>({left:3+Math.random()*91,top:3+Math.random()*91,size:10+Math.random()*13,opacity:.62+Math.random()*.38}));
+}
+function refreshSnowTiles(){
+ const eligible=mapData.map((t,i)=>i).filter(i=>mapData[i]&&mapData[i].kind!=="void");
+ for(let i=eligible.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[eligible[i],eligible[j]]=[eligible[j],eligible[i]];}
+ snowTiles=new Set(eligible.slice(0,Math.min(8,eligible.length)));
+ snowPatterns=new Map();
+ snowTiles.forEach(i=>snowPatterns.set(i,makeSnowPattern()));
+}
+refreshSnowTiles();
+
 function render(){
  const board=document.getElementById("board");
  const fog=getFogState();
@@ -1640,6 +1671,11 @@ im.alt="Tile de start: 3 copaci, 2 mine de aur și 3 animale";el.appendChild(im)
    combatBadge.title=`Putere totală pe tile ${i+1}\n⚔ Attack: ${combatPower.attack}\n🛡 Defence: ${combatPower.defence}`;
    combatBadge.innerHTML=`<div class="tile-power-line attack"><span>⚔</span><strong>${combatPower.attack}</strong></div><div class="tile-power-line defence"><span>🛡</span><strong>${combatPower.defence}</strong></div>`;
    el.appendChild(combatBadge);
+   if(snowTiles.has(i)){
+     const snow=document.createElement('div');snow.className='snow-overlay';snow.setAttribute('aria-label','Tile cu ninsoare');
+     for(const pattern of (snowPatterns.get(i)||[])){const flake=document.createElement('span');flake.className='snowflake';flake.textContent='❄';flake.style.left=pattern.left+'%';flake.style.top=pattern.top+'%';flake.style.fontSize=pattern.size+'px';flake.style.opacity=pattern.opacity.toFixed(2);snow.appendChild(flake);}
+     el.appendChild(snow);
+   }
    const slotGrid=document.createElement("div");slotGrid.className="slot-grid";
    for(let slot=0;slot<36;slot++){
      const b=document.createElement("button");b.type="button";b.className="slot";
@@ -1900,7 +1936,7 @@ im.alt="Tile de start: 3 copaci, 2 mine de aur și 3 animale";el.appendChild(im)
    const sprite=document.createElement('img');sprite.className='archer-sprite';sprite.src=getUnitImage('archer',unit.player);
    sprite.alt=`Archer – ${players[unit.player].name}`;sprite.title=`Archer – ${players[unit.player].name} (ține apăsat și trage)`;
    sprite.draggable=false;sprite.style.left=`${unit.x}cm`;sprite.style.top=`${unit.y}cm`;
-   applyFogToUnitSprite(sprite,unit,fog,0.65);
+   applyFogToUnitSprite(sprite,unit,fog,1);
    if(selectedUnitIds.has(unit.id)) sprite.classList.add('unit-delete-selected');
    sprite.addEventListener('pointerdown',ev=>{
      if(rejectInactivePlayerAction(unit.player))return;
@@ -1909,20 +1945,20 @@ im.alt="Tile de start: 3 copaci, 2 mine de aur și 3 animale";el.appendChild(im)
      if(unitDeleteMode){toggleUnitSelection(unit.id);return;}
      if(demolishMode||draggedPeasant!==null||draggedArcher!==null||draggedSoldier!==null||draggedKnight!==null)return;
      if(archersMovedThisTurn.has(unit.id)){const help=document.getElementById('toolHelp');if(help)help.textContent='Acest Archer s-a mutat deja în această tură. Apasă PRODUCTION pentru a-i reînnoi mișcarea.';return;}
-     draggedArcher=unit.id;draggedArcherOrigin={x:Math.floor((unit.x+0.65)/2),y:Math.floor((unit.y+0.65)/2)};const battleOriginTile=unitTileIndex(unit);
+     draggedArcher=unit.id;draggedArcherOrigin={x:Math.floor((unit.x+1)/2),y:Math.floor((unit.y+1)/2)};const battleOriginTile=unitTileIndex(unit);
      showArcherMoveRange(unit);
      const startX=unit.x,startY=unit.y,pointerId=ev.pointerId;sprite.setPointerCapture(pointerId);
      const move=e=>{
        if(e.pointerId!==pointerId||draggedArcher!==unit.id)return;e.preventDefault();
        const rect=board.getBoundingClientRect(),pxPerCm=rect.width/108;
-       unit.x=Math.max(0,Math.min(108-1.3,(e.clientX-rect.left)/pxPerCm-0.65));
-       unit.y=Math.max(0,Math.min(60-1.3,(e.clientY-rect.top)/(rect.height/60)-0.65));
+       unit.x=Math.max(0,Math.min(108-2,(e.clientX-rect.left)/pxPerCm-1));
+       unit.y=Math.max(0,Math.min(60-2,(e.clientY-rect.top)/(rect.height/60)-1));
        sprite.style.left=`${unit.x}cm`;sprite.style.top=`${unit.y}cm`;
      };
      const finish=e=>{
        if(e.pointerId!==pointerId||draggedArcher!==unit.id)return;
        sprite.removeEventListener('pointermove',move);sprite.removeEventListener('pointerup',finish);sprite.removeEventListener('pointercancel',finish);
-       const gx=Math.max(0,Math.min(53,Math.floor((unit.x+0.65)/2))),gy=Math.max(0,Math.min(29,Math.floor((unit.y+0.65)/2)));
+       const gx=Math.max(0,Math.min(53,Math.floor((unit.x+1)/2))),gy=Math.max(0,Math.min(29,Math.floor((unit.y+1)/2)));
        const attackCollision=battleCollisionAtGrid(unit.player,gx,gy,unit.id);const problem=validateArcherMove(unit,gx,gy),help=document.getElementById('toolHelp');
        if(problem&&!attackCollision){unit.x=startX;unit.y=startY;draggedArcher=null;draggedArcherOrigin=null;clearArcherMoveRange();render();if(help)help.textContent=problem;return;}
        const battleTargetTile=Math.floor(gy/6)*9+Math.floor(gx/6);
@@ -1931,7 +1967,7 @@ im.alt="Tile de start: 3 copaci, 2 mine de aur și 3 animale";el.appendChild(im)
          if(help)help.textContent='Ai inițiat deja un atac cu acest jucător în această tură. Poți ataca din nou după următoarea fază PRODUCTION.';
          return;
        }
-       unit.x=gx*2+0.35;unit.y=gy*2+0.35;draggedArcher=null;draggedArcherOrigin=null;clearArcherMoveRange();archersMovedThisTurn.add(unit.id);updateSpecialTerritoryControl(teamForPlayer(unit.player));if(attackCollision||battleTargetHasEnemy(unit.player,battleTargetTile))battleOpen(unit,battleOriginTile,battleTargetTile,{x:startX,y:startY});render();scheduleAutosave();
+       unit.x=gx*2;unit.y=gy*2;draggedArcher=null;draggedArcherOrigin=null;clearArcherMoveRange();archersMovedThisTurn.add(unit.id);updateSpecialTerritoryControl(teamForPlayer(unit.player));if(attackCollision||battleTargetHasEnemy(unit.player,battleTargetTile))battleOpen(unit,battleOriginTile,battleTargetTile,{x:startX,y:startY});render();scheduleAutosave();
        if(help)help.textContent=`Archer mutat pe pătrățelul ${gy*54+gx+1}. Mișcare disponibilă: ${archerMoveLimit(unit.player)} pătrățele.`;
      };
      sprite.addEventListener('pointermove',move);sprite.addEventListener('pointerup',finish);sprite.addEventListener('pointercancel',finish);
@@ -1943,8 +1979,8 @@ im.alt="Tile de start: 3 copaci, 2 mine de aur și 3 animale";el.appendChild(im)
  knightUnits.forEach(unit=>{
    const sprite=document.createElement('img');sprite.className='knight-sprite';sprite.src=getUnitImage('knight',unit.player);
    sprite.alt=`Knight – ${players[unit.player].name}`;sprite.title=`Knight – ${players[unit.player].name} (ține apăsat și trage)`;
-   sprite.draggable=false;sprite.style.position='absolute';sprite.style.width='1.5cm';sprite.style.height='1.5cm';sprite.style.maxWidth='1.5cm';sprite.style.maxHeight='1.5cm';
-   applyFogToUnitSprite(sprite,unit,fog,0.75);sprite.style.objectFit='contain';sprite.style.pointerEvents='auto';sprite.style.zIndex='30';sprite.style.left=`${Number(unit.x)}cm`;sprite.style.top=`${Number(unit.y)}cm`;
+   sprite.draggable=false;sprite.style.position='absolute';
+   applyFogToUnitSprite(sprite,unit,fog,1);sprite.style.objectFit='contain';sprite.style.pointerEvents='auto';sprite.style.zIndex='30';sprite.style.left=`${Number(unit.x)}cm`;sprite.style.top=`${Number(unit.y)}cm`;
    if(selectedUnitIds.has(unit.id)) sprite.classList.add('unit-delete-selected');
    sprite.addEventListener('pointerdown',ev=>{
      if(rejectInactivePlayerAction(unit.player))return;
@@ -1953,20 +1989,20 @@ im.alt="Tile de start: 3 copaci, 2 mine de aur și 3 animale";el.appendChild(im)
      if(unitDeleteMode){toggleUnitSelection(unit.id);return;}
      if(demolishMode||draggedPeasant!==null||draggedKnight!==null||draggedArcher!==null||draggedSoldier!==null)return;
      if(knightsMovedThisTurn.has(unit.id)){const help=document.getElementById('toolHelp');if(help)help.textContent='Acest Knight s-a mutat deja în această tură. Apasă PRODUCTION pentru a-i reînnoi mișcarea.';return;}
-     draggedKnight=unit.id;draggedKnightOrigin={x:Math.floor((unit.x+0.75)/2),y:Math.floor((unit.y+0.75)/2)};const battleOriginTile=unitTileIndex(unit);
+     draggedKnight=unit.id;draggedKnightOrigin={x:Math.floor((unit.x+1)/2),y:Math.floor((unit.y+1)/2)};const battleOriginTile=unitTileIndex(unit);
      showKnightMoveRange(unit);
      const startX=unit.x,startY=unit.y,pointerId=ev.pointerId;sprite.setPointerCapture(pointerId);
      const move=e=>{
        if(e.pointerId!==pointerId||draggedKnight!==unit.id)return;e.preventDefault();
        const rect=board.getBoundingClientRect(),pxPerCm=rect.width/108;
-       unit.x=Math.max(0,Math.min(108-1.5,(e.clientX-rect.left)/pxPerCm-0.75));
-       unit.y=Math.max(0,Math.min(60-1.5,(e.clientY-rect.top)/(rect.height/60)-0.75));
+       unit.x=Math.max(0,Math.min(108-2,(e.clientX-rect.left)/pxPerCm-1));
+       unit.y=Math.max(0,Math.min(60-2,(e.clientY-rect.top)/(rect.height/60)-1));
        sprite.style.left=`${unit.x}cm`;sprite.style.top=`${unit.y}cm`;
      };
      const finish=e=>{
        if(e.pointerId!==pointerId||draggedKnight!==unit.id)return;
        sprite.removeEventListener('pointermove',move);sprite.removeEventListener('pointerup',finish);sprite.removeEventListener('pointercancel',finish);
-       const gx=Math.max(0,Math.min(53,Math.floor((unit.x+0.75)/2))),gy=Math.max(0,Math.min(29,Math.floor((unit.y+0.75)/2)));
+       const gx=Math.max(0,Math.min(53,Math.floor((unit.x+1)/2))),gy=Math.max(0,Math.min(29,Math.floor((unit.y+1)/2)));
        const attackCollision=battleCollisionAtGrid(unit.player,gx,gy,unit.id);const problem=validateKnightMove(unit,gx,gy),help=document.getElementById('toolHelp');
        if(problem&&!attackCollision){unit.x=startX;unit.y=startY;draggedKnight=null;draggedKnightOrigin=null;clearKnightMoveRange();render();if(help)help.textContent=problem;return;}
        const battleTargetTile=Math.floor(gy/6)*9+Math.floor(gx/6);
@@ -1975,7 +2011,7 @@ im.alt="Tile de start: 3 copaci, 2 mine de aur și 3 animale";el.appendChild(im)
          if(help)help.textContent='Ai inițiat deja un atac cu acest jucător în această tură. Poți ataca din nou după următoarea fază PRODUCTION.';
          return;
        }
-       unit.x=gx*2+0.25;unit.y=gy*2+0.25;draggedKnight=null;draggedKnightOrigin=null;clearKnightMoveRange();knightsMovedThisTurn.add(unit.id);updateSpecialTerritoryControl(teamForPlayer(unit.player));if(attackCollision||battleTargetHasEnemy(unit.player,battleTargetTile))battleOpen(unit,battleOriginTile,battleTargetTile,{x:startX,y:startY});render();scheduleAutosave();
+       unit.x=gx*2;unit.y=gy*2;draggedKnight=null;draggedKnightOrigin=null;clearKnightMoveRange();knightsMovedThisTurn.add(unit.id);updateSpecialTerritoryControl(teamForPlayer(unit.player));if(attackCollision||battleTargetHasEnemy(unit.player,battleTargetTile))battleOpen(unit,battleOriginTile,battleTargetTile,{x:startX,y:startY});render();scheduleAutosave();
        if(help)help.textContent=`Knight mutat pe pătrățelul ${gy*54+gx+1}. Mișcare disponibilă: ${knightMoveLimit(unit.player)} pătrățele.`;
      };
      sprite.addEventListener('pointermove',move);sprite.addEventListener('pointerup',finish);sprite.addEventListener('pointercancel',finish);
@@ -1988,7 +2024,7 @@ im.alt="Tile de start: 3 copaci, 2 mine de aur și 3 animale";el.appendChild(im)
    const sprite=document.createElement('img');sprite.className='catapult-sprite';sprite.src=getUnitImage('catapult',unit.player);
    sprite.alt=`Catapult – ${players[unit.player].name}`;sprite.title=`Catapult – ${players[unit.player].name} (ține apăsat și trage)`;
    sprite.draggable=false;sprite.style.left=`${unit.x}cm`;sprite.style.top=`${unit.y}cm`;
-   applyFogToUnitSprite(sprite,unit,fog,0.75);
+   applyFogToUnitSprite(sprite,unit,fog,1);
    if(selectedUnitIds.has(unit.id)) sprite.classList.add('unit-delete-selected');
    sprite.addEventListener('pointerdown',ev=>{
      if(rejectInactivePlayerAction(unit.player))return;
@@ -1997,20 +2033,20 @@ im.alt="Tile de start: 3 copaci, 2 mine de aur și 3 animale";el.appendChild(im)
      if(unitDeleteMode){toggleUnitSelection(unit.id);return;}
      if(demolishMode||draggedPeasant!==null||draggedCatapult!==null||draggedArcher!==null||draggedPriest!==null||draggedSoldier!==null)return;
      if(catapultsMovedThisTurn.has(unit.id)){const help=document.getElementById('toolHelp');if(help)help.textContent='Acest Catapult s-a mutat deja în această tură. Apasă PRODUCTION pentru a-i reînnoi mișcarea.';return;}
-     draggedCatapult=unit.id;draggedCatapultOrigin={x:Math.floor((unit.x+0.75)/2),y:Math.floor((unit.y+0.75)/2)};const battleOriginTile=unitTileIndex(unit);
+     draggedCatapult=unit.id;draggedCatapultOrigin={x:Math.floor((unit.x+1)/2),y:Math.floor((unit.y+1)/2)};const battleOriginTile=unitTileIndex(unit);
      showCatapultMoveRange(unit);
      const startX=unit.x,startY=unit.y,pointerId=ev.pointerId;sprite.setPointerCapture(pointerId);
      const move=e=>{
        if(e.pointerId!==pointerId||draggedCatapult!==unit.id)return;e.preventDefault();
        const rect=board.getBoundingClientRect(),pxPerCm=rect.width/108;
-       unit.x=Math.max(0,Math.min(108-1.5,(e.clientX-rect.left)/pxPerCm-0.75));
-       unit.y=Math.max(0,Math.min(60-1.5,(e.clientY-rect.top)/(rect.height/60)-0.75));
+       unit.x=Math.max(0,Math.min(108-2,(e.clientX-rect.left)/pxPerCm-1));
+       unit.y=Math.max(0,Math.min(60-2,(e.clientY-rect.top)/(rect.height/60)-1));
        sprite.style.left=`${unit.x}cm`;sprite.style.top=`${unit.y}cm`;
      };
      const finish=e=>{
        if(e.pointerId!==pointerId||draggedCatapult!==unit.id)return;
        sprite.removeEventListener('pointermove',move);sprite.removeEventListener('pointerup',finish);sprite.removeEventListener('pointercancel',finish);
-       const gx=Math.max(0,Math.min(53,Math.floor((unit.x+0.75)/2))),gy=Math.max(0,Math.min(29,Math.floor((unit.y+0.75)/2)));
+       const gx=Math.max(0,Math.min(53,Math.floor((unit.x+1)/2))),gy=Math.max(0,Math.min(29,Math.floor((unit.y+1)/2)));
        const attackCollision=battleCollisionAtGrid(unit.player,gx,gy,unit.id);const problem=validateCatapultMove(unit,gx,gy),help=document.getElementById('toolHelp');
        if(problem&&!attackCollision){unit.x=startX;unit.y=startY;draggedCatapult=null;draggedCatapultOrigin=null;clearCatapultMoveRange();render();if(help)help.textContent=problem;return;}
        const battleTargetTile=Math.floor(gy/6)*9+Math.floor(gx/6);
@@ -2019,7 +2055,7 @@ im.alt="Tile de start: 3 copaci, 2 mine de aur și 3 animale";el.appendChild(im)
          if(help)help.textContent='Ai inițiat deja un atac cu acest jucător în această tură. Poți ataca din nou după următoarea fază PRODUCTION.';
          return;
        }
-       unit.x=gx*2+0.25;unit.y=gy*2+0.25;draggedCatapult=null;draggedCatapultOrigin=null;clearCatapultMoveRange();catapultsMovedThisTurn.add(unit.id);if(attackCollision||battleTargetHasEnemy(unit.player,battleTargetTile))battleOpen(unit,battleOriginTile,battleTargetTile,{x:startX,y:startY});render();scheduleAutosave();
+       unit.x=gx*2;unit.y=gy*2;draggedCatapult=null;draggedCatapultOrigin=null;clearCatapultMoveRange();catapultsMovedThisTurn.add(unit.id);if(attackCollision||battleTargetHasEnemy(unit.player,battleTargetTile))battleOpen(unit,battleOriginTile,battleTargetTile,{x:startX,y:startY});render();scheduleAutosave();
        if(help)help.textContent=`Catapult mutat pe pătrățelul ${gy*54+gx+1}. Mișcare disponibilă: ${catapultMoveLimit(unit.player)} pătrățele.`;
      };
      sprite.addEventListener('pointermove',move);sprite.addEventListener('pointerup',finish);sprite.addEventListener('pointercancel',finish);
@@ -2038,7 +2074,7 @@ im.alt="Tile de start: 3 copaci, 2 mine de aur și 3 animale";el.appendChild(im)
      : `Priest – ${players[unit.player].name} (ține apăsat și trage)`;
    if(isTerritoryKeeper)sprite.classList.add('territory-keeper-priest');
    sprite.draggable=false;sprite.style.left=`${unit.x}cm`;sprite.style.top=`${unit.y}cm`;
-   applyFogToUnitSprite(sprite,unit,fog,0.6);
+   applyFogToUnitSprite(sprite,unit,fog,1);
    if(selectedUnitIds.has(unit.id)) sprite.classList.add('unit-delete-selected');
    sprite.addEventListener('pointerdown',ev=>{
      if(rejectInactivePlayerAction(unit.player))return;
@@ -2047,23 +2083,23 @@ im.alt="Tile de start: 3 copaci, 2 mine de aur și 3 animale";el.appendChild(im)
      if(unitDeleteMode){toggleUnitSelection(unit.id);return;}
      if(demolishMode||draggedPeasant!==null||draggedPriest!==null||draggedArcher!==null||draggedSoldier!==null)return;
      if(priestsMovedThisTurn.has(unit.id)){const help=document.getElementById('toolHelp');if(help)help.textContent='Acest Priest s-a mutat deja în această tură. Apasă PRODUCTION pentru a-i reînnoi mișcarea.';return;}
-     draggedPriest=unit.id;draggedPriestOrigin={x:Math.floor((unit.x+0.6)/2),y:Math.floor((unit.y+0.6)/2)};
+     draggedPriest=unit.id;draggedPriestOrigin={x:Math.floor((unit.x+1)/2),y:Math.floor((unit.y+1)/2)};
      showPriestMoveRange(unit);
      const startX=unit.x,startY=unit.y,pointerId=ev.pointerId;sprite.setPointerCapture(pointerId);
      const move=e=>{
        if(e.pointerId!==pointerId||draggedPriest!==unit.id)return;e.preventDefault();
        const rect=board.getBoundingClientRect(),pxPerCm=rect.width/108;
-       unit.x=Math.max(0,Math.min(108-1.3,(e.clientX-rect.left)/pxPerCm-0.6));
-       unit.y=Math.max(0,Math.min(60-1.3,(e.clientY-rect.top)/(rect.height/60)-0.6));
+       unit.x=Math.max(0,Math.min(108-2,(e.clientX-rect.left)/pxPerCm-1));
+       unit.y=Math.max(0,Math.min(60-2,(e.clientY-rect.top)/(rect.height/60)-1));
        sprite.style.left=`${unit.x}cm`;sprite.style.top=`${unit.y}cm`;
      };
      const finish=e=>{
        if(e.pointerId!==pointerId||draggedPriest!==unit.id)return;
        sprite.removeEventListener('pointermove',move);sprite.removeEventListener('pointerup',finish);sprite.removeEventListener('pointercancel',finish);
-       const gx=Math.max(0,Math.min(53,Math.floor((unit.x+0.6)/2))),gy=Math.max(0,Math.min(29,Math.floor((unit.y+0.6)/2)));
+       const gx=Math.max(0,Math.min(53,Math.floor((unit.x+1)/2))),gy=Math.max(0,Math.min(29,Math.floor((unit.y+1)/2)));
        const problem=validatePriestMove(unit,gx,gy),help=document.getElementById('toolHelp');
        if(problem){unit.x=startX;unit.y=startY;draggedPriest=null;draggedPriestOrigin=null;clearPriestMoveRange();render();if(help)help.textContent=problem;return;}
-       unit.x=gx*2+0.35;unit.y=gy*2+0.35;draggedPriest=null;draggedPriestOrigin=null;clearPriestMoveRange();priestsMovedThisTurn.add(unit.id);updateSpecialTerritoryControl(teamForPlayer(unit.player));render();scheduleAutosave();
+       unit.x=gx*2;unit.y=gy*2;draggedPriest=null;draggedPriestOrigin=null;clearPriestMoveRange();priestsMovedThisTurn.add(unit.id);updateSpecialTerritoryControl(teamForPlayer(unit.player));render();scheduleAutosave();
        if(help)help.textContent=`Priest mutat pe pătrățelul ${gy*54+gx+1}. Mișcare disponibilă: ${priestMoveLimit(unit.player)} pătrățele.`;
      };
      sprite.addEventListener('pointermove',move);sprite.addEventListener('pointerup',finish);sprite.addEventListener('pointercancel',finish);
@@ -2076,7 +2112,7 @@ im.alt="Tile de start: 3 copaci, 2 mine de aur și 3 animale";el.appendChild(im)
    const sprite=document.createElement('img');sprite.className='soldier-sprite';sprite.src=getUnitImage('soldier',unit.player);
    sprite.alt=`Soldier – ${players[unit.player].name}`;sprite.title=`Soldier – ${players[unit.player].name} (ține apăsat și trage)`;
    sprite.draggable=false;sprite.style.left=`${unit.x}cm`;sprite.style.top=`${unit.y}cm`;
-   applyFogToUnitSprite(sprite,unit,fog,0.65);
+   applyFogToUnitSprite(sprite,unit,fog,1);
    if(selectedUnitIds.has(unit.id)) sprite.classList.add('unit-delete-selected');
    sprite.addEventListener('pointerdown',ev=>{
      if(rejectInactivePlayerAction(unit.player))return;
@@ -2085,20 +2121,20 @@ im.alt="Tile de start: 3 copaci, 2 mine de aur și 3 animale";el.appendChild(im)
      if(unitDeleteMode){toggleUnitSelection(unit.id);return;}
      if(demolishMode||draggedPeasant!==null||draggedSoldier!==null||draggedSoldier!==null||draggedKnight!==null)return;
      if(soldiersMovedThisTurn.has(unit.id)){const help=document.getElementById('toolHelp');if(help)help.textContent='Acest Soldier s-a mutat deja în această tură. Apasă PRODUCTION pentru a-i reînnoi mișcarea.';return;}
-     draggedSoldier=unit.id;draggedSoldierOrigin={x:Math.floor((unit.x+0.65)/2),y:Math.floor((unit.y+0.65)/2)};const battleOriginTile=unitTileIndex(unit);
+     draggedSoldier=unit.id;draggedSoldierOrigin={x:Math.floor((unit.x+1)/2),y:Math.floor((unit.y+1)/2)};const battleOriginTile=unitTileIndex(unit);
      showSoldierMoveRange(unit);
      const startX=unit.x,startY=unit.y,pointerId=ev.pointerId;sprite.setPointerCapture(pointerId);
      const move=e=>{
        if(e.pointerId!==pointerId||draggedSoldier!==unit.id)return;e.preventDefault();
        const rect=board.getBoundingClientRect(),pxPerCm=rect.width/108;
-       unit.x=Math.max(0,Math.min(108-1.3,(e.clientX-rect.left)/pxPerCm-0.65));
-       unit.y=Math.max(0,Math.min(60-1.3,(e.clientY-rect.top)/(rect.height/60)-0.65));
+       unit.x=Math.max(0,Math.min(108-2,(e.clientX-rect.left)/pxPerCm-1));
+       unit.y=Math.max(0,Math.min(60-2,(e.clientY-rect.top)/(rect.height/60)-1));
        sprite.style.left=`${unit.x}cm`;sprite.style.top=`${unit.y}cm`;
      };
      const finish=e=>{
        if(e.pointerId!==pointerId||draggedSoldier!==unit.id)return;
        sprite.removeEventListener('pointermove',move);sprite.removeEventListener('pointerup',finish);sprite.removeEventListener('pointercancel',finish);
-       const gx=Math.max(0,Math.min(53,Math.floor((unit.x+0.65)/2))),gy=Math.max(0,Math.min(29,Math.floor((unit.y+0.65)/2)));
+       const gx=Math.max(0,Math.min(53,Math.floor((unit.x+1)/2))),gy=Math.max(0,Math.min(29,Math.floor((unit.y+1)/2)));
        const attackCollision=battleCollisionAtGrid(unit.player,gx,gy,unit.id);const problem=validateSoldierMove(unit,gx,gy),help=document.getElementById('toolHelp');
        if(problem&&!attackCollision){unit.x=startX;unit.y=startY;draggedSoldier=null;draggedSoldierOrigin=null;clearSoldierMoveRange();render();if(help)help.textContent=problem;return;}
        const battleTargetTile=Math.floor(gy/6)*9+Math.floor(gx/6);
@@ -2107,7 +2143,7 @@ im.alt="Tile de start: 3 copaci, 2 mine de aur și 3 animale";el.appendChild(im)
          if(help)help.textContent='Ai inițiat deja un atac cu acest jucător în această tură. Poți ataca din nou după următoarea fază PRODUCTION.';
          return;
        }
-       unit.x=gx*2+0.35;unit.y=gy*2+0.35;draggedSoldier=null;draggedSoldierOrigin=null;clearSoldierMoveRange();soldiersMovedThisTurn.add(unit.id);updateSpecialTerritoryControl(teamForPlayer(unit.player));if(attackCollision||battleTargetHasEnemy(unit.player,battleTargetTile))battleOpen(unit,battleOriginTile,battleTargetTile,{x:startX,y:startY});render();scheduleAutosave();
+       unit.x=gx*2;unit.y=gy*2;draggedSoldier=null;draggedSoldierOrigin=null;clearSoldierMoveRange();soldiersMovedThisTurn.add(unit.id);updateSpecialTerritoryControl(teamForPlayer(unit.player));if(attackCollision||battleTargetHasEnemy(unit.player,battleTargetTile))battleOpen(unit,battleOriginTile,battleTargetTile,{x:startX,y:startY});render();scheduleAutosave();
        if(help)help.textContent=`Soldier mutat pe pătrățelul ${gy*54+gx+1}. Mișcare disponibilă: ${soldierMoveLimit(unit.player)} pătrățele.`;
      };
      sprite.addEventListener('pointermove',move);sprite.addEventListener('pointerup',finish);sprite.addEventListener('pointercancel',finish);
@@ -4130,7 +4166,7 @@ function trainSoldier(playerIndex,barracksId){
   if(!spawn){alert('Nu există un pătrățel liber lângă acest Barracks pentru a plasa Soldier-ul.');return;}
   food.stock-=soldierFood;gold.stock-=soldierGold;
   const id=`s${playerIndex}_${Date.now()}_${Math.random().toString(36).slice(2,7)}`;
-  soldierUnits.push({id,player:playerIndex,barracksId,x:spawn[0]*2+0.35,y:spawn[1]*2+0.35});
+  soldierUnits.push({id,player:playerIndex,barracksId,x:spawn[0]*2,y:spawn[1]*2});
   updateSpecialTerritoryControl(teamForPlayer(playerIndex));
   soldiersTrainedThisTurn.add(barracksId);syncSoldierCounts();renderPlayerBoards();render();refreshBarracksMapControls();refreshPriestMapControls();scheduleAutosave();
   const help=document.getElementById('toolHelp');if(help)help.textContent=`${player.name} a antrenat un Soldier în Barracks. Cost: ${soldierFood} Food${soldierGold?` + ${soldierGold} Gold`:''}.`;
@@ -4291,7 +4327,7 @@ function trainArcher(playerIndex,archeryId){
   if(!spawn){alert('Nu există un pătrățel liber lângă acest Archery Range pentru a plasa Archer-ul.');return;}
   wood.stock-=3;gold.stock-=archerGold;
   const id=`a${playerIndex}_${Date.now()}_${Math.random().toString(36).slice(2,7)}`;
-  archerUnits.push({id,player:playerIndex,archeryId,x:spawn[0]*2+0.35,y:spawn[1]*2+0.35});
+  archerUnits.push({id,player:playerIndex,archeryId,x:spawn[0]*2,y:spawn[1]*2});
   updateSpecialTerritoryControl(teamForPlayer(playerIndex));
   archersTrainedThisTurn.add(archeryId);syncArcherCounts();renderPlayerBoards();render();refreshBarracksMapControls();scheduleAutosave();
   const help=document.getElementById('toolHelp');if(help)help.textContent=`${player.name} a antrenat un Archer în Archery Range. Cost: 3 Wood + ${archerGold} Gold.`;
@@ -4453,7 +4489,7 @@ function trainKnight(playerIndex,stableId){
   if(!spawn){alert('Nu există un pătrățel liber lângă acest Stable pentru a plasa Knight-ul.');return;}
   food.stock-=knightFoodCost;gold.stock-=knightGoldCost;
   const id=`k${playerIndex}_${Date.now()}_${Math.random().toString(36).slice(2,7)}`;
-  knightUnits.push({id,player:playerIndex,stableId,x:spawn[0]*2+0.25,y:spawn[1]*2+0.25});
+  knightUnits.push({id,player:playerIndex,stableId,x:spawn[0]*2,y:spawn[1]*2});
   updateSpecialTerritoryControl(teamForPlayer(playerIndex));
   knightsTrainedThisTurn.add(stableId);syncKnightCounts();renderPlayerBoards();render();refreshBarracksMapControls();scheduleAutosave();
   const help=document.getElementById('toolHelp');if(help)help.textContent=`${player.name} a antrenat un Knight în Stable. Cost: ${knightFoodCost} Food + ${knightGoldCost} Gold.`;
@@ -4607,7 +4643,7 @@ function trainCatapult(playerIndex,blacksmithId){
   if(!spawn){alert('Nu există un pătrățel liber lângă acest Blacksmith pentru a plasa Catapult-ul.');return;}
   wood.stock-=7;gold.stock-=7;
   const id=`c${playerIndex}_${Date.now()}_${Math.random().toString(36).slice(2,7)}`;
-  catapultUnits.push({id,player:playerIndex,blacksmithId,x:spawn[0]*2+0.25,y:spawn[1]*2+0.25});
+  catapultUnits.push({id,player:playerIndex,blacksmithId,x:spawn[0]*2,y:spawn[1]*2});
   catapultsTrainedThisTurn.add(String(blacksmithId));syncCatapultCounts();renderPlayerBoards();render();refreshBarracksMapControls();scheduleAutosave();
   const help=document.getElementById('toolHelp');if(help)help.textContent=`${player.name} a antrenat un Catapult în Blacksmith. Cost: 7 Wood + 7 Gold.`;
 }
@@ -4762,7 +4798,7 @@ function trainPriest(playerIndex,churchId){
   if(!spawn){alert('Nu există un pătrățel liber lângă acest Church pentru a plasa Priest-ul.');return;}
   gold.stock-=8;
   const id=`p${playerIndex}_${Date.now()}_${Math.random().toString(36).slice(2,7)}`;
-  priestUnits.push({id,player:playerIndex,churchId,x:spawn[0]*2+0.35,y:spawn[1]*2+0.35});
+  priestUnits.push({id,player:playerIndex,churchId,x:spawn[0]*2,y:spawn[1]*2});
   updateSpecialTerritoryControl(teamForPlayer(playerIndex));
   priestsTrainedThisTurn.add(String(churchId));syncPriestCounts();renderPlayerBoards();render();refreshBarracksMapControls();scheduleAutosave();
   const help=document.getElementById('toolHelp');if(help)help.textContent=`${player.name} a antrenat un Priest în Church. Cost: 8 Gold.`;
